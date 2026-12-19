@@ -4,6 +4,7 @@ import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { RolesGuard } from 'src/auth/roles.guard';
 import { Roles } from 'src/auth/roles.decorator';
 import { UserRole } from 'src/users/user-role.enum';
+import { ContactInquiryDto } from './dto/contact-inquiry.dto';
 
 @Controller('newsletter')
 export class NewsletterController {
@@ -17,6 +18,11 @@ export class NewsletterController {
   @Post('unsubscribe')
   unsubscribe(@Body('email') email: string) {
     return this.newsletterService.unsubscribe(email);
+  }
+
+  @Post('contact')
+  submitContact(@Body() dto: ContactInquiryDto) {
+    return this.newsletterService.submitContactInquiry(dto);
   }
 
   @Get()

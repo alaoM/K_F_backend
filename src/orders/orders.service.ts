@@ -1,5 +1,5 @@
 // src/orders/orders.service.ts
-import { Injectable, BadRequestException, NotFoundException, Inject } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource } from 'typeorm';
 import { Order, PaymentMethod } from './entities/order.entity';
@@ -15,6 +15,8 @@ import { SellerService } from 'src/seller/seller.service';
 import { MailserviceService } from 'src/mailservice/mailservice.service';
 import { Dispute, DisputeStatus } from './entities/dispute.entity';
 import { PaymentGatewayFactory } from 'src/payment-gateways/factories/payment-gateway.factory';
+import { NotificationsService } from 'src/notifications/notifications.service';
+import { NotificationType } from 'src/notifications/entities/notification.entity';
 
 
 @Injectable()
@@ -34,6 +36,7 @@ export class OrdersService {
 
     private dataSource: DataSource,
     private walletService: WalletService,
+    @Optional() private readonly notificationsService?: NotificationsService,
   ) { }
 
 
@@ -165,9 +168,10 @@ export class OrdersService {
         paymentGatewayFee: gatewayFee,   // from active gateway
         totalAmount: subtotal,           // buyer pays subtotal; fees are internal
         shippingAddress: dto.shippingAddress,
+        noteToSeller: dto.noteToSeller,
         status: OrderStatus.PENDING,
         paymentStatus: 'unpaid',
-        paymentMethod: dto.paymentMethod as PaymentMethod,
+        paymentMethod: paymentMethod,
       });
 
 
@@ -204,13 +208,6 @@ export class OrdersService {
       await this.orderRepo.update(savedOrder.id, {
         paymentReference: paymentData.reference,
       });
-
-      const check = await this.orderRepo.findOne({ where: { id: savedOrder.id } });
-      console.log('Reference saved:', check?.paymentReference);
-
-      console.log('Payment data from gateway:', paymentData);
-      console.log('Reference:', paymentData?.reference);
-      console.log('Auth URL:', paymentData?.authorization_url);
 
       return {
         order: savedOrder,
@@ -347,7 +344,19 @@ export class OrdersService {
       await this.mailService.sendShippingNotification(item.order, item.product.title);
     }
 
-    return await this.orderItemRepo.save(item);
+    const saved = await this.orderItemRepo.save(item);
+
+    if (item.order?.buyer?.id) {
+      this.notificationsService?.create(
+        item.order.buyer.id,
+        'Order Item Shipped',
+        `Your item "${item.productSnapshotTitle || item.product?.title || 'Order Item'}" has been marked as shipped.`,
+        NotificationType.ORDER,
+        '/orders',
+      ).catch(() => {});
+    }
+
+    return saved;
   }
 
 
@@ -405,8 +414,23 @@ export class OrdersService {
       try {
         await this.mailService.sendDeliveryNotification(order, order.items[0]?.productSnapshotTitle || 'purchased items');
       } catch (mailErr) {
-        // Log mail error, do not fail transaction
         console.error('Failed to send delivery email:', mailErr);
+      }
+
+      // Notify sellers that escrow funds were released
+      const notifiedSellerUsers = new Set<string>();
+      for (const item of order.items) {
+        const sellerUserId = item.seller?.user?.id;
+        if (sellerUserId && !notifiedSellerUsers.has(sellerUserId)) {
+          notifiedSellerUsers.add(sellerUserId);
+          this.notificationsService?.create(
+            sellerUserId,
+            'Delivery Confirmed — Escrow Released',
+            `Order #${order.id.slice(0, 8)} was confirmed delivered by the buyer. Funds are now available in your wallet.`,
+            NotificationType.PAYOUT,
+            '/dashboard/seller/settings',
+          ).catch(() => {});
+        }
       }
 
       return savedOrder;
@@ -421,7 +445,7 @@ export class OrdersService {
     const order = await this.dataSource.transaction(async (manager) => {
         const order = await manager.findOne(Order, {
             where: { id: orderId },
-            relations: ['items', 'items.seller', 'buyer'],
+            relations: ['items', 'items.seller', 'items.seller.user', 'buyer'],
             lock: { mode: 'pessimistic_write' },
         });
 
@@ -449,11 +473,92 @@ export class OrdersService {
             const sellerNet = itemTotal * (1 - rate);
             await this.walletService.addPendingFunds(item.seller.id, sellerNet, order.id);
         }
+
+        if (order.buyer?.email) {
+            try {
+                await this.mailService.sendPaymentSuccessEmail(order.buyer.email, order);
+            } catch (mailErr) {
+                console.error('Failed to send payment confirmation email:', mailErr);
+            }
+        }
+
+        if (order.buyer?.id) {
+            this.notificationsService?.create(
+                order.buyer.id,
+                'Payment Confirmed',
+                `Your payment for Order #${order.id.slice(0, 8)} is confirmed and held in escrow.`,
+                NotificationType.ORDER,
+                '/orders',
+            ).catch(() => {});
+        }
+
+        const notifiedSellers = new Set<string>();
+        for (const item of order.items) {
+            const sellerUserId = item.seller?.user?.id;
+            if (sellerUserId && !notifiedSellers.has(sellerUserId)) {
+                notifiedSellers.add(sellerUserId);
+                this.notificationsService?.create(
+                    sellerUserId,
+                    'New Paid Order Received',
+                    `Order #${order.id.slice(0, 8)} has been paid. Please prepare and mark items as shipped.`,
+                    NotificationType.ORDER,
+                    '/dashboard/seller/orders',
+                ).catch(() => {});
+            }
+        }
     }
-     /* await this.mailService.sendPaymentSuccessEmail(order.buyer.email, order); */
 
     return order;
 }
+
+  async cancelUnpaidOrder(orderId: string, userId: string, isAdmin = false) {
+    return this.dataSource.transaction(async (manager) => {
+      const orderRepo = manager.getRepository(Order);
+      const productRepo = manager.getRepository(Product);
+      const variantRepo = manager.getRepository(ProductVariant);
+
+      const where = isAdmin
+        ? { id: orderId }
+        : { id: orderId, buyer: { id: userId } };
+
+      const order = await orderRepo.findOne({
+        where,
+        relations: ['items', 'items.product'],
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      if (!order) throw new NotFoundException('Order not found');
+      if (order.paymentStatus !== 'unpaid') {
+        throw new BadRequestException('Only unpaid orders can be cancelled directly');
+      }
+      if (order.status === OrderStatus.CANCELLED) {
+        throw new BadRequestException('Order is already cancelled');
+      }
+
+      // Restore reserved stock for both product and matching variant
+      for (const item of order.items || []) {
+        if (item.product?.id) {
+          await productRepo.increment({ id: item.product.id }, 'stock', item.quantity);
+
+          if (item.variantSnapshotSku || item.variantSnapshotColor || item.variantSnapshotSize) {
+            const variantWhere: any = { productId: item.product.id };
+            if (item.variantSnapshotSku) variantWhere.sku = item.variantSnapshotSku;
+            else {
+              if (item.variantSnapshotColor) variantWhere.color = item.variantSnapshotColor;
+              if (item.variantSnapshotSize) variantWhere.size = item.variantSnapshotSize;
+            }
+            const variant = await variantRepo.findOne({ where: variantWhere });
+            if (variant) {
+              await variantRepo.increment({ id: variant.id }, 'stock', item.quantity);
+            }
+          }
+        }
+      }
+
+      order.status = OrderStatus.CANCELLED;
+      return orderRepo.save(order);
+    });
+  }
 
   async findOneByReference(paymentReference: string) {
     return this.orderRepo.findOne({
@@ -469,56 +574,6 @@ export class OrdersService {
 }
 
 
-
-  // Disputes & resolution: Admin can manually refund or release funds if needed (Not implemented yet)
-  async raiseDispute(userId: string, orderId: string, dto: any) {
-    const order = await this.orderRepo.findOne({ where: { id: orderId, buyer: { id: userId } } });
-    if (!order) throw new NotFoundException('Order not found');
-    if (order.paymentStatus !== 'escrow_held') throw new BadRequestException('Order is not in escrow');
-
-    const dispute = this.disputeRepo.create({
-      ...dto,
-      order: order,
-      raisedBy: { id: userId },
-    });
-
-    order.status = 'disputed' as any; // Update order status
-    await this.orderRepo.save(order);
-
-    // Notify Seller and Admin via Email
-    // await this.mailService.sendDisputeOpenedEmail(order.seller.email, order.id);
-
-    return await this.disputeRepo.save(dispute);
-  }
-
-  async adminResolveDispute(disputeId: string, resolution: 'refund' | 'release', adminNote: string) {
-    const dispute = await this.disputeRepo.findOne({
-      where: { id: disputeId },
-      relations: ['order', 'order.items', 'order.items.seller', 'order.buyer']
-    });
-    if (!dispute) throw new NotFoundException('Dispute not found');
-
-
-    if (resolution === 'release') {
-      // ADMIN SIDES WITH SELLER: Release Escrow as normal
-      for (const item of dispute.order.items) {
-        const itemTotal = Number(item.priceAtPurchase) * item.quantity;
-        const sellerNet = itemTotal * (1 - Number(item.commissionRate)); // ✅ snapshotted rate
-        await this.walletService.releaseEscrow(item.seller.id, sellerNet, dispute.order.id);
-      }
-      dispute.status = DisputeStatus.RESOLVED_RELEASED;
-      dispute.order.status = OrderStatus.DELIVERED;
-    } else {
-      // ADMIN SIDES WITH BUYER: Refund logic
-      // In a real system, this would trigger a Paystack Refund or add to a Buyer's "Store Credit"
-      dispute.status = DisputeStatus.RESOLVED_REFUNDED;
-      dispute.order.status = 'refunded' as any;
-    }
-
-    dispute.adminResolutionNote = adminNote;
-    await this.orderRepo.save(dispute.order);
-    return await this.disputeRepo.save(dispute);
-  }
 
   /* --- For Admin: View All Sales Across All Sellers --- */
   async findAllSales() {

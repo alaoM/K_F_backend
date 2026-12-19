@@ -28,87 +28,101 @@ export class PaymentGatewaysController {
   ) { }
 
   @Get('verify')
-@UseGuards(JwtAuthGuard)
-async verifyPayment(
-    @Query('reference') reference: string,
+  @UseGuards(JwtAuthGuard)
+  async verifyPayment(
+    @Query('reference') reference?: string,
+    @Query('tx_ref') txRef?: string,
+    @Query('transaction_id') transactionId?: string,
     @Query('gateway') gatewayParam: string = 'paystack',
-) {
-    if (!reference) {
-        return { success: false, message: 'Missing reference' };
+  ) {
+    const activeRef = reference || txRef || transactionId;
+    if (!activeRef) {
+      return { success: false, message: 'Missing reference' };
     }
 
-    const gatewayService = this.gatewayFactory.getGateway(gatewayParam as PaymentMethod);
+    const resolvedGateway =
+      gatewayParam === 'flutterwave' ||
+      Boolean(txRef) ||
+      (activeRef.startsWith('order-') && activeRef.split('-').length >= 3)
+        ? PaymentMethod.FLUTTERWAVE
+        : (gatewayParam as PaymentMethod);
+
+    const gatewayService = this.gatewayFactory.getGateway(resolvedGateway);
 
     let paymentData: VerifiedPayment;
     try {
-        paymentData = await gatewayService.verifyTransaction(reference);
+      paymentData = await gatewayService.verifyTransaction(activeRef);
     } catch {
-        return { success: false, message: 'Could not reach payment provider' };
+      return { success: false, message: 'Could not reach payment provider' };
     }
 
     if (paymentData.status !== 'success') {
-        return { success: false, message: 'Payment was not successful' };
+      return { success: false, message: 'Payment was not successful' };
     }
 
-    // ✅ Look up by orderId from metadata — not by reference
+    // ✅ Look up by orderId from metadata/tx_ref
     const orderId = paymentData.orderId;
     if (!orderId) {
-        return { success: false, message: 'Order ID missing from payment metadata' };
+      return { success: false, message: 'Order ID missing from payment metadata' };
     }
 
     // ✅ Save reference in case webhook hasn't fired yet
-    await this.ordersService.updatePaymentReference(orderId, reference);
+    await this.ordersService.updatePaymentReference(
+      orderId,
+      paymentData.reference || activeRef,
+    );
 
     const order = await this.ordersService.findOneById(orderId);
     if (!order) {
-        return { success: false, message: 'Order not found' };
+      return { success: false, message: 'Order not found' };
     }
 
     // ✅ Only mark as paid if webhook hasn't already done it
-    // This is the fallback — webhook is the primary trigger
     if (order.paymentStatus === 'unpaid') {
-        await this.ordersService.markAsPaid(orderId);
+      await this.ordersService.markAsPaid(orderId);
     }
 
     return {
-        success: true,
-        message: 'Payment verified',
-        orderId: order.id,
+      success: true,
+      message: 'Payment verified',
+      orderId: order.id,
     };
-}
-
-
-@Post('webhook/:gateway') // e.g. POST /payment-gateways/webhook/paystack
-async handleWebhook(
-  @Param('gateway') gateway: string,
-  @Body() body: any,
-  @Headers('x-paystack-signature') paystackSig: string,
-  @Headers('verif-hash') flutterwaveSig: string, // Flutterwave uses this header
-) {
-  // Pick the right service for signature validation
-  const service = gateway === 'flutterwave'
-    ? this.flutterWaveService
-    : this.paystackService;
-
-  const signature = gateway === 'flutterwave' ? flutterwaveSig : paystackSig;
-
-  if (!service.validateWebhookSignature(body, signature)) {
-    throw new ForbiddenException('Invalid webhook signature');
   }
 
-  // ✅ Normalized event — same handling logic regardless of gateway
-  const event = service.parseWebhookEvent(body);
+  @Post('webhook/:gateway') // e.g. POST /payment-gateways/webhook/paystack or /payment-gateways/webhook/flutterwave
+  async handleWebhook(
+    @Param('gateway') gateway: string,
+    @Body() body: any,
+    @Headers('x-paystack-signature') paystackSig: string,
+    @Headers('verif-hash') flutterwaveSig: string, // Flutterwave uses this header
+  ) {
+    const isFlutterwave = gateway?.toLowerCase() === 'flutterwave';
+    const service = isFlutterwave
+      ? this.flutterWaveService
+      : this.paystackService;
 
-  if (event.event === 'payment.success') {
-    await this.ordersService.markAsPaid(event.orderId);
+    const signature = isFlutterwave ? flutterwaveSig : paystackSig;
+
+    if (!service.validateWebhookSignature(body, signature)) {
+      throw new ForbiddenException('Invalid webhook signature');
+    }
+
+    // ✅ Normalized event
+    const event = service.parseWebhookEvent(body);
+
+    if (event.event === 'payment.success' && event.orderId) {
+      await this.ordersService.markAsPaid(event.orderId);
+    }
+
+    return { status: 'ok' };
   }
-
-  return { status: 'ok' };
-}
 
   @Get('banks')
   @UseGuards(JwtAuthGuard)
-  async getBanks() {
+  async getBanks(@Query('gateway') gateway: string = 'paystack') {
+    if (gateway === 'flutterwave') {
+      return this.flutterWaveService.getBanks();
+    }
     return this.paystackService.getBanks();
   }
 
@@ -117,7 +131,11 @@ async handleWebhook(
   async resolveAccount(
     @Query('account') account: string,
     @Query('bank') bank: string,
+    @Query('gateway') gateway: string = 'paystack',
   ) {
+    if (gateway === 'flutterwave') {
+      return this.flutterWaveService.resolveAccount(account, bank);
+    }
     return this.paystackService.resolveAccount(account, bank);
   }
 }

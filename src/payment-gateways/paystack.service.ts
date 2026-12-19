@@ -114,7 +114,7 @@ export class PaystackService implements IPaymentGateway {
                     email,
                     amount: Math.round(amount * 100), // Ensure it's an integer
                     metadata,
-                    callback_url: `${process.env.FRONTEND_URL}/checkout`,
+                    callback_url: `${(process.env.FRONTEND_URL || 'https://faanks.com').replace(/\/$/, '')}/checkout`,
                 },
                 { headers: this.headers },
             );
@@ -162,7 +162,9 @@ export class PaystackService implements IPaymentGateway {
             this.logger.warn(`PAYOUT TRIGGERED: Amount ${amount} to Recipient ${recipientCode}`);
             return {
                 success: true,
-                transferId: response.data.data,
+                transfer_code: response.data?.data?.transfer_code,
+                transferId: response.data?.data,
+                data: response.data?.data,
             }
         } catch (error) {
             this.handleError(error, 'Creating Transfer');
@@ -215,5 +217,31 @@ export class PaystackService implements IPaymentGateway {
         return Math.min(fee, cap);
     }
 
+    async refundTransaction(reference: string, amount?: number) {
+        try {
+            const payload: Record<string, any> = { transaction: reference };
+            if (amount !== undefined && amount > 0) {
+                payload.amount = Math.round(amount * 100);
+            }
+            const res = await axios.post(`${this.paystackUrl}/refund`, payload, {
+                headers: this.headers,
+            });
+            this.logger.log(`Paystack Refund Initiated for Ref ${reference}`);
+            return {
+                success: true,
+                reference: String(res.data?.data?.id ?? reference),
+                message: res.data?.message || 'Refund initiated',
+            };
+        } catch (error: any) {
+            this.logger.error(
+                `[Paystack Refund Error] Ref: ${reference} - ${error?.response?.data?.message || error?.message}`,
+            );
+            return {
+                success: false,
+                reference,
+                message: error?.response?.data?.message || error?.message || 'Refund failed',
+            };
+        }
+    }
 
 }

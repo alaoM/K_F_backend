@@ -1,7 +1,8 @@
 // src/orders/entities/order-item.entity.ts
 import { Entity, PrimaryGeneratedColumn, Column, ManyToOne } from 'typeorm';
 import { Order } from './order.entity';
-import { Product, ProductType } from 'src/products/entities/product.entity';
+import { Product } from 'src/products/entities/product.entity';
+import { ProductType } from 'src/products/enum/product-status.enum';
 import { SellerProfile } from 'src/seller/entities/seller-profile.entity';
 
 export enum FulfillmentStatus {

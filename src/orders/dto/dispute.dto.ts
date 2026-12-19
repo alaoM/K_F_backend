@@ -3,10 +3,11 @@ import { DisputePriority } from "../entities/dispute.entity";
 
 export class InitiateDisputeDto {
   @IsString()
-  reason: string; // e.g., "Rotten Produce", "Wrong Quantity"
+  reason: string;
 
   @IsString()
-  priority: DisputePriority
+  @IsOptional()
+  priority?: DisputePriority | string;
 
   @IsString()
   message: string;

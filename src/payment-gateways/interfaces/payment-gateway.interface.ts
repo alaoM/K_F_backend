@@ -10,16 +10,14 @@ export interface VerifiedPayment {
   amount: number;
 }
 
-export interface VerifiedPayment {
-    status: 'success' | 'failed' | 'pending';
-    reference: string;
-    orderId: string;
-    amount: number;
-}
-
-
 export interface PayoutRecipient {
   recipientCode: string;
+}
+
+export interface RefundResult {
+  success: boolean;
+  reference?: string;
+  message?: string;
 }
 
 export interface IPaymentGateway {
@@ -74,7 +72,15 @@ export interface IPaymentGateway {
    * Amount is in Naira (not kobo).
    * Returns the fee in Naira.
    */
- calculateTransactionFee(amount: number): Promise<number>;
+  calculateTransactionFee(amount: number): Promise<number>;
+
+  /**
+   * Refund a previously settled transaction by reference
+   */
+  refundTransaction?(
+    reference: string,
+    amount?: number,
+  ): Promise<RefundResult>;
 }
 
 // Use this as an injection token

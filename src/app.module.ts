@@ -56,8 +56,8 @@ import { CacheModule } from '@nestjs/cache-manager';
     ]),
     TypeOrmModule.forRoot({
       type: 'mysql',
-      host: process.env.HOST, // Your MySQL host
-      port: 3306, // Your MySQL port
+      host: process.env.HOST,
+      port: Number(process.env.MYSQL_PORT) || 3306,
       username:
         process.env.APP_ENVIRONMENT == 'dev'
           ? process.env.MYSQL_USERNAME_LOCAL
@@ -71,7 +71,13 @@ import { CacheModule } from '@nestjs/cache-manager';
           ? process.env.MYSQL_DATABASE_LOCAL
           : process.env.MYSQL_DATABASE_LIVE,
       entities: [__dirname + '/**/*.entity{.ts,.js}'],
-      synchronize: true,
+      migrations: [__dirname + '/database/migrations/*{.ts,.js}'],
+      synchronize:
+        process.env.DB_SYNCHRONIZE === 'true'
+          ? true
+          : process.env.DB_SYNCHRONIZE === 'false'
+            ? false
+            : process.env.APP_ENVIRONMENT === 'dev',
       logging: ['error', 'warn'],
       autoLoadEntities: true,
     }),

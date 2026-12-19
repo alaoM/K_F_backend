@@ -4,6 +4,7 @@ import { Repository } from "typeorm";
 import { Notification, NotificationType } from "./entities/notification.entity";
 
 import { User } from "../users/entities/user.entity";
+import { UserRole } from "../users/user-role.enum";
 import { MailserviceService } from "../mailservice/mailservice.service";
 import { PushNotificationService } from "./push-notification.service";
 import { Subject, Observable, of, interval, merge } from "rxjs";
@@ -88,6 +89,16 @@ export class NotificationsService {
     }
 
     return saved;
+  }
+
+  async notifyAdmins(title: string, message: string, type: NotificationType, link?: string) {
+    const admins = await this.userRepo.find({
+      where: { role: UserRole.ADMIN, isSuspended: false },
+      select: ['id'],
+    });
+    await Promise.allSettled(
+      admins.map((admin) => this.create(admin.id, title, message, type, link)),
+    );
   }
 
   async findAll(userId: string) {

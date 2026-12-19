@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, UseGuards, Req } from '@nestjs/common';
+import { Controller, Get, Post, Body, UseGuards, Req, Query } from '@nestjs/common';
 import { SystemSettingsService } from './system-settings.service';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { RolesGuard } from 'src/auth/roles.guard';
@@ -25,15 +25,17 @@ export class SystemSettingsController {
   @Get('admin/stats')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN)
-  async getStats() {
-    return this.analyticsService.getPlatformStats();
+  async getStats(@Query('days') days?: string) {
+    const parsed = Math.min(365, Math.max(7, Number(days) || 30));
+    return this.analyticsService.getPlatformStats(parsed);
   }
 
   @Get('seller/stats')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.SELLER)
-  async getSellerStats(@Req() req) {
-    return this.analyticsService.getSellerStats(req.user.sub);
+  async getSellerStats(@Req() req, @Query('days') days?: string) {
+    const parsed = Math.min(365, Math.max(7, Number(days) || 30));
+    return this.analyticsService.getSellerStats(req.user.sub, parsed);
   }
 
   // Update multiple settings at once (Admin Only)

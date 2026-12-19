@@ -58,6 +58,10 @@ export class CreateProductDto {
   status?: ProductStatus;
 
   @IsOptional()
+  @IsString()
+  material?: string;
+
+  @IsOptional()
   @IsObject()
   attributes?: Record<string, any>; // For specs like "Weight", "Color", etc.
 

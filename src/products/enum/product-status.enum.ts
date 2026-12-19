@@ -5,3 +5,9 @@ export enum ProductStatus {
   ARCHIVED = 'archived',     // Hidden from everyone, kept for order history
   SUSPENDED = 'suspended',   // Hidden by Admin (e.g., for policy violations)
 }
+
+export enum ProductType {
+  PHYSICAL = 'physical',
+  DIGITAL = 'digital',
+  SERVICE = 'service',
+}

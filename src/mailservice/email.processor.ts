@@ -23,13 +23,13 @@ export class EmailProcessor extends WorkerHost {
   private readonly apiUrl: string;
   private readonly apiKey: string;
   private readonly fromAddress: string;
-  private readonly fromName = 'FKstores Support';
+  private readonly fromName = 'FaanKs Support';
 
   constructor(private readonly config: ConfigService) {
     super();
     this.apiUrl = this.config.get<string>('ZEPTOMAIL_API_URL') ?? 'https://api.zeptomail.com/v1.1/email';
     this.apiKey = (this.config.get<string>('ZEPTOMAIL_API_KEY') ?? '').trim();
-    this.fromAddress = (this.config.get<string>('MAIL_FROM') ?? 'donotreply@fkstores.com').trim();
+    this.fromAddress = (this.config.get<string>('MAIL_FROM') ?? 'donotreply@faanks.com').trim();
   }
 
   async process(job: Job<EmailJobPayload>): Promise<void> {

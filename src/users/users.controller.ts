@@ -35,17 +35,19 @@ async getMe(@Req() req: any) {
   
 
 
-   // 1. SELF-UPDATE: For Buyers/Sellers to update their own profiles
-    @Patch('profile')
+  // 1. SELF-UPDATE: For Buyers/Sellers to update their own profiles
+  @Patch('profile')
   async updateSelf(@Req() req: any, @Body() dto: UpdateUserDto) {
     const userId = req.user.sub;
-    
-    // SECURITY: Prevent non-admins from changing their own role or verification status
-    delete dto.role;
-    // @ts-ignore
-    delete dto.isVerified;
-    
-    return this.usersService.update(userId, dto);
+
+    // SECURITY: Prevent non-admins from changing privileged fields
+    const safeDto: Partial<UpdateUserDto> = { ...dto };
+    delete safeDto.role;
+    delete (safeDto as any).isVerified;
+    delete (safeDto as any).isSuspended;
+    delete (safeDto as any).status;
+
+    return this.usersService.update(userId, safeDto as UpdateUserDto);
   }
 
    //ADMIN-UPDATE: For Admins to update any user (including roles)
@@ -98,7 +100,7 @@ async getMe(@Req() req: any) {
     await this.usersService.restoreUser(id, adminId);
 
     return {
-      message: 'User soft-deleted successfully',
+      message: 'User restored successfully',
     };
   }
 
@@ -120,11 +122,18 @@ async getMe(@Req() req: any) {
   }
 
   @Patch(':id')
-  async update(@Param('id') id: string, @Body() dto: any, @Req() req: any) {
+  async update(@Param('id') id: string, @Body() dto: UpdateUserDto, @Req() req: any) {
     if (req.user.role !== UserRole.ADMIN && req.user.sub !== id) {
       throw new ForbiddenException();
     }
-    return this.usersService.update(id, dto);
+    const safeDto: Partial<UpdateUserDto> = { ...dto };
+    if (req.user.role !== UserRole.ADMIN) {
+      delete safeDto.role;
+      delete (safeDto as any).isVerified;
+      delete (safeDto as any).isSuspended;
+      delete (safeDto as any).status;
+    }
+    return this.usersService.update(id, safeDto as UpdateUserDto);
   }
 
   @Get('admin/verification-queue')

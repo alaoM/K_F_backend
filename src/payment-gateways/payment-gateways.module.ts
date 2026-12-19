@@ -15,7 +15,7 @@ import { SystemSettingsModule } from 'src/system-settings/system-settings.module
      SystemSettingsModule, 
   ],
   controllers: [PaymentGatewaysController],
-  exports: [PaymentGatewayFactory, PaystackService],
+  exports: [PaymentGatewayFactory, PaystackService, FlutterwaveService],
   providers: [PaymentGatewaysService, PaystackService, FlutterwaveService, PaymentGatewayFactory],
 })
 export class PaymentGatewaysModule { }

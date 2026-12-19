@@ -50,6 +50,16 @@ export class OrdersController {
     return this.ordersService.confirmDelivery(id, req.user.sub);
   }
 
+  @Patch(':id/cancel')
+  @UseGuards(JwtAuthGuard)
+  async cancelOrder(@Param('id') id: string, @Req() req) {
+    return this.ordersService.cancelUnpaidOrder(
+      id,
+      req.user.sub,
+      req.user.role === UserRole.ADMIN,
+    );
+  }
+
 
   // 3. Seller Dashboard: Get all orders for my store
   @Get('seller/sales')

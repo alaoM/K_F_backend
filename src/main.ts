@@ -34,8 +34,17 @@ async function bootstrap() {
     prefix: '/uploads/',
   });
 
-  // 4. Security & Connectivity
-  app.enableCors();
+  // 4. Security & Connectivity (trust reverse proxy such as Nginx on Linode)
+  app.set('trust proxy', 1);
+
+  const corsOrigins = process.env.CORS_ORIGINS
+    ? process.env.CORS_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean)
+    : true;
+
+  app.enableCors({
+    origin: corsOrigins,
+    credentials: true,
+  });
 
   // 5. Start the server
   await app.listen(4002, '0.0.0.0');

@@ -13,14 +13,13 @@ export class DisputeController {
 
   @Post('initiate/:orderId')
   @Roles(UserRole.BUYER)
-  initiate(@Param('orderId') orderId: string, @Req() req, @Body() dto: InitiateDisputeDto) {
-
-
+  async initiate(@Param('orderId') orderId: string, @Req() req, @Body() dto: InitiateDisputeDto) {
+    const dispute = await this.disputeService.initiate(orderId, req.user.sub, dto);
     return {
       success: true,
       message: "Dispute submitted successfully",
-      data: this.disputeService.initiate(orderId, req.user.sub, dto),
-    }
+      data: dispute,
+    };
   }
 
   @Get('my-disputes')
@@ -35,7 +34,7 @@ export class DisputeController {
 
   @Post(':id/message')
   addMessage(@Param('id') id: string, @Req() req, @Body() dto: AddDisputeMessageDto) {
-    return this.disputeService.addMessage(id, req.user.sub, dto);
+    return this.disputeService.addMessage(id, req.user.sub, dto, req.user.role);
   }
 
   @Patch(':id/escalate')

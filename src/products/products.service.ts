@@ -54,6 +54,7 @@ export class ProductsService {
     const qb = this.productRepo
       .createQueryBuilder('product')
       .leftJoinAndSelect('product.seller', 'seller')
+      .leftJoinAndSelect('product.category', 'category')
       .where('product.status = :status', {
         status: ProductStatus.PUBLISHED,
       })
@@ -64,9 +65,17 @@ export class ProductsService {
     }
 
     if (filters.category) {
-      qb.leftJoin('product.category', 'catRelation');
-      qb.andWhere('(product.categoryId = :category OR LOWER(catRelation.name) = LOWER(:category))', {
-        category: filters.category,
+      const categoryIds = await this.getCategoryWithDescendantIds(filters.category);
+      if (categoryIds.length > 0) {
+        qb.andWhere('product.categoryId IN (:...categoryIds)', { categoryIds });
+      } else {
+        qb.andWhere('1 = 0');
+      }
+    }
+
+    if (filters.material) {
+      qb.andWhere('LOWER(product.material) LIKE LOWER(:material)', {
+        material: `%${filters.material.trim()}%`,
       });
     }
 
@@ -74,6 +83,13 @@ export class ProductsService {
       qb.andWhere('(LOWER(product.title) LIKE LOWER(:search) OR LOWER(product.description) LIKE LOWER(:search))', {
         search: `%${filters.search}%`,
       });
+    }
+
+    switch (filters.sortBy) {
+      case 'price_asc': qb.orderBy('product.price', 'ASC'); break;
+      case 'price_desc': qb.orderBy('product.price', 'DESC'); break;
+      case 'rating': qb.orderBy('product.averageRating', 'DESC'); break;
+      default: qb.orderBy('product.createdAt', 'DESC');
     }
 
     qb.take(filters.limit ?? 20).skip(filters.offset ?? 0);
@@ -146,7 +162,22 @@ export class ProductsService {
     }
 
     if (filters.category) {
-      qb.andWhere('category.name = :catName', { catName: filters.category });
+      const categoryIds = await this.getCategoryWithDescendantIds(filters.category);
+      if (categoryIds.length > 0) {
+        qb.andWhere('product.categoryId IN (:...categoryIds)', { categoryIds });
+      } else {
+        qb.andWhere('1 = 0');
+      }
+    }
+
+    if (filters.status) {
+      qb.andWhere('product.status = :status', { status: filters.status });
+    }
+
+    if (filters.material) {
+      qb.andWhere('LOWER(product.material) LIKE LOWER(:material)', {
+        material: `%${filters.material.trim()}%`,
+      });
     }
 
     // --- SORTING ---
@@ -170,6 +201,49 @@ export class ProductsService {
       limit,
       offset
     };
+  }
+
+  /* ================= ADMIN: ALL PRODUCTS ================= */
+  async findAllAdmin(filters: ProductFilterDto & { status?: string }) {
+    const qb = this.productRepo
+      .createQueryBuilder('product')
+      .leftJoinAndSelect('product.category', 'category')
+      .leftJoinAndSelect('product.variants', 'variants')
+      .leftJoinAndSelect('product.seller', 'seller');
+
+    if (filters.search) {
+      qb.andWhere(
+        '(LOWER(product.title) LIKE LOWER(:search) OR LOWER(seller.businessName) LIKE LOWER(:search))',
+        { search: `%${filters.search}%` },
+      );
+    }
+
+    if (filters.category) {
+      const categoryIds = await this.getCategoryWithDescendantIds(filters.category);
+      if (categoryIds.length > 0) {
+        qb.andWhere('product.categoryId IN (:...categoryIds)', { categoryIds });
+      } else {
+        qb.andWhere('1 = 0');
+      }
+    }
+
+    if (filters.status) {
+      qb.andWhere('product.status = :status', { status: filters.status });
+    }
+
+    switch (filters.sortBy) {
+      case 'price_asc': qb.orderBy('product.price', 'ASC'); break;
+      case 'price_desc': qb.orderBy('product.price', 'DESC'); break;
+      case 'rating': qb.orderBy('product.averageRating', 'DESC'); break;
+      default: qb.orderBy('product.createdAt', 'DESC');
+    }
+
+    const limit = filters.limit ?? 10;
+    const offset = filters.offset ?? 0;
+    qb.take(limit).skip(offset);
+
+    const [data, total] = await qb.getManyAndCount();
+    return { data, total, limit, offset };
   }
 
   async findOneBySeller(userId: string, productId: string) {
@@ -203,8 +277,9 @@ export class ProductsService {
       throw new ForbiddenException('Store is inactive or on vacation');
     }
 
+    const targetCategoryId = dto.categoryId || dto.category;
     const category = await this.categoryRepo.findOne({
-      where: { id: dto.category },
+      where: { id: targetCategoryId },
     });
 
     if (!category) {
@@ -216,7 +291,7 @@ export class ProductsService {
     const product = this.productRepo.create({
       ...productData,
       seller,
-      status: ProductStatus.DRAFT,
+      status: dto.status || ProductStatus.PUBLISHED,
       category,
       hasVariants: Boolean(dto.hasVariants && variants && variants.length > 0),
     });
@@ -379,5 +454,53 @@ export class ProductsService {
     });
 
     return await this.sellerRepo.save(newSeller);
+  }
+
+  /**
+   * Recursively retrieves a category and all of its descendant IDs across up to 5 generations.
+   */
+  private async getCategoryWithDescendantIds(categoryIdentifier: string): Promise<string[]> {
+    if (!categoryIdentifier) return [];
+
+    let category = await this.categoryRepo.findOne({
+      where: [
+        { id: categoryIdentifier },
+        { slug: categoryIdentifier },
+        { name: categoryIdentifier },
+      ],
+      relations: [
+        'children',
+        'children.children',
+        'children.children.children',
+        'children.children.children.children',
+      ],
+    });
+
+    if (!category) {
+      category = await this.categoryRepo
+        .createQueryBuilder('cat')
+        .where('LOWER(cat.name) = LOWER(:identifier) OR LOWER(cat.slug) = LOWER(:identifier)', {
+          identifier: categoryIdentifier,
+        })
+        .leftJoinAndSelect('cat.children', 'c1')
+        .leftJoinAndSelect('c1.children', 'c2')
+        .leftJoinAndSelect('c2.children', 'c3')
+        .leftJoinAndSelect('c3.children', 'c4')
+        .getOne();
+    }
+
+    if (!category) return [];
+
+    const collectIds = (node: Category): string[] => {
+      let ids = [node.id];
+      if (node.children && node.children.length > 0) {
+        for (const child of node.children) {
+          ids = ids.concat(collectIds(child));
+        }
+      }
+      return ids;
+    };
+
+    return collectIds(category);
   }
 }

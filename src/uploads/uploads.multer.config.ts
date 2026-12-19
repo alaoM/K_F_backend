@@ -40,3 +40,22 @@ export const imageUploadConfig = {
     fileSize: 5 * 1024 * 1024, // 5MB limit
   },
 };
+
+export const mediaUploadConfig = {
+  storage: imageUploadConfig.storage,
+  fileFilter: (req, file, cb) => {
+    if (
+      !file.mimetype.match(/^image\/(jpg|jpeg|png|gif|webp)$/i) &&
+      !file.mimetype.match(/^video\/(mp4|webm|quicktime|ogg)$/i)
+    ) {
+      return cb(
+        new BadRequestException('Only image (JPG, PNG, GIF, WEBP) and video (MP4, WEBM, MOV, OGG) files are allowed'),
+        false,
+      );
+    }
+    cb(null, true);
+  },
+  limits: {
+    fileSize: 10 * 1024 * 1024, // 10MB limit
+  },
+};

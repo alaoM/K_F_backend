@@ -1,6 +1,7 @@
 import { User } from "src/users/entities/user.entity";
 import { Column, CreateDateColumn, DeleteDateColumn, Entity, JoinColumn, ManyToOne, OneToMany, PrimaryGeneratedColumn, UpdateDateColumn } from "typeorm";
-import { ProductStatus } from "../enum/product-status.enum";
+import { ProductStatus, ProductType } from "../enum/product-status.enum";
+export { ProductType };
 import { Category } from "src/categories/entities/category.entity";
 import { SellerProfile } from "src/seller/entities/seller-profile.entity";
 import { Review } from "src/reviews/entities/review.entity";
@@ -10,12 +11,6 @@ import { ProductVariant } from "./product-variant.entity";
 export class ColumnNumericTransformer {
     to(data: number): number { return data; }
     from(data: string): number { return parseFloat(data); }
-}
-
-export enum ProductType {
-    PHYSICAL = 'physical',
-    DIGITAL = 'digital',
-    SERVICE = 'service'
 }
 
 @Entity('products')
@@ -64,6 +59,9 @@ export class Product {
     @Column({ default: 0 })
     views: number;
  
+
+    @Column({ type: 'varchar', length: 120, nullable: true })
+    material: string;
 
     // Flexible Attributes (Weight: 2kg, Origin: Kenya, etc.)
     @Column({ type: 'json', nullable: true })

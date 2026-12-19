@@ -15,7 +15,7 @@ export class MailserviceService {
   private readonly apiUrl: string;
   private readonly apiKey: string;
   private readonly fromAddress: string;
-  private readonly fromName = 'FKstores Support';
+  private readonly fromName = 'FaanKs Support';
 
   constructor(
     private readonly config: ConfigService,
@@ -24,7 +24,7 @@ export class MailserviceService {
     this.apiUrl = this.config.get<string>('ZEPTOMAIL_API_URL') ?? 'https://api.zeptomail.com/v1.1/email';
     // .trim() guards against dotenv including surrounding whitespace or newlines
     this.apiKey = (this.config.get<string>('ZEPTOMAIL_API_KEY') ?? '').trim();
-    this.fromAddress = (this.config.get<string>('MAIL_FROM') ?? 'donotreply@fkstores.com').trim();
+    this.fromAddress = (this.config.get<string>('MAIL_FROM') ?? 'donotreply@faanks.com').trim();
   }
 
   // ─── Private helpers ────────────────────────────────────────────────────────
@@ -152,7 +152,7 @@ export class MailserviceService {
     await this.send({
       to: user.email,
       toName: user.fullName,
-      subject: 'Welcome to FKstores – Verify Your Email',
+      subject: 'Welcome to FaanKs – Verify Your Email',
       html,
     });
   }
@@ -166,7 +166,7 @@ export class MailserviceService {
     await this.send({
       to: user.email,
       toName: user.fullName,
-      subject: 'Password Reset Request – FKstores',
+      subject: 'Password Reset Request – FaanKs',
       html,
     });
   }
@@ -180,7 +180,7 @@ export class MailserviceService {
     await this.send({
       to: user.email,
       toName: user.fullName,
-      subject: 'Your FKstores Verification Code',
+      subject: 'Your FaanKs Verification Code',
       html,
     });
   }
@@ -220,7 +220,7 @@ export class MailserviceService {
   }
 
   async sendSellerProfileSetupEmail(email: string, name: string, businessName: string): Promise<void> {
-    const dashboardUrl = `${this.config.get('FRONTEND_URL') ?? 'https://fkstores.com'}/dashboard/seller`;
+    const dashboardUrl = `${(this.config.get('FRONTEND_URL') ?? 'https://faanks.com').replace(/\/$/, '')}/dashboard/seller`;
     const html = this.renderTemplate('seller-profile-setup', {
       name,
       businessName,
@@ -230,13 +230,13 @@ export class MailserviceService {
     await this.send({
       to: email,
       toName: name,
-      subject: `Seller Application Received: ${businessName} — FKstores`,
+      subject: `Seller Application Received: ${businessName} — FaanKs`,
       html,
     });
   }
 
   async sendSellerApprovalEmail(email: string, name: string): Promise<void> {
-    const loginUrl = `${this.config.get('FRONTEND_URL') ?? 'https://fkstores.com'}/login`;
+    const loginUrl = `${(this.config.get('FRONTEND_URL') ?? 'https://faanks.com').replace(/\/$/, '')}/login`;
     const html = this.renderTemplate('seller-approval', {
       name,
       loginUrl,
@@ -245,13 +245,13 @@ export class MailserviceService {
     await this.send({
       to: email,
       toName: name,
-      subject: 'Congratulations! Your FKstores Seller Account is Approved',
+      subject: 'Congratulations! Your FaanKs Seller Account is Approved',
       html,
     });
   }
 
   async sendRejectionEmail(email: string, name: string, reason: string): Promise<void> {
-    const onboardingUrl = `${this.config.get('FRONTEND_URL') ?? 'https://fkstores.com'}/onboarding/become-a-seller`;
+    const onboardingUrl = `${(this.config.get('FRONTEND_URL') ?? 'https://faanks.com').replace(/\/$/, '')}/onboarding/become-a-seller`;
     const html = this.renderTemplate('seller-rejection', {
       name,
       reason,
@@ -261,7 +261,49 @@ export class MailserviceService {
     await this.send({
       to: email,
       toName: name,
-      subject: 'Action Required: Update needed for your FKstores Seller Application',
+      subject: 'Action Required: Update needed for your FaanKs Seller Application',
+      html,
+    });
+  }
+
+  async sendPaymentSuccessEmail(
+    email: string,
+    order: { id: string; totalAmount: number; buyer?: { fullName?: string } },
+  ): Promise<void> {
+    if (!email) return;
+    const html = this.renderTemplate('payment-success', {
+      name: order.buyer?.fullName ?? 'Customer',
+      orderShortId: order.id.slice(0, 8).toUpperCase(),
+      amount: Number(order.totalAmount || 0).toLocaleString(),
+      year: new Date().getFullYear(),
+    });
+    await this.send({
+      to: email,
+      toName: order.buyer?.fullName,
+      subject: `Payment Confirmed — Order #${order.id.slice(0, 8).toUpperCase()}`,
+      html,
+    });
+  }
+
+  async sendContactInquiry(payload: {
+    name: string;
+    email: string;
+    subject?: string;
+    message: string;
+  }): Promise<void> {
+    const supportEmail =
+      (this.config.get<string>('SUPPORT_EMAIL') ?? this.fromAddress).trim();
+    const safeSubject = payload.subject?.trim() || 'Customer Support Inquiry';
+    const html = this.renderTemplate('notification', {
+      name: 'Support Team',
+      title: `Contact Form: ${safeSubject}`,
+      message: `From: ${payload.name} (${payload.email})\n\n${payload.message}`,
+      year: new Date().getFullYear(),
+    });
+    await this.send({
+      to: supportEmail,
+      toName: 'FaanKs Support',
+      subject: `[Contact] ${safeSubject} — ${payload.name}`,
       html,
     });
   }

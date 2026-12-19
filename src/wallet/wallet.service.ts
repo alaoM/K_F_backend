@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
 import { Wallet } from './entities/wallet.entity';
@@ -8,6 +8,8 @@ import { CreateWithdrawalDto } from './dto/create-withdrawal.dto';
 import { SellerService } from 'src/seller/seller.service';
 import { PaymentGatewayFactory } from 'src/payment-gateways/factories/payment-gateway.factory';
 import { PaymentMethod } from 'src/orders/entities/order.entity';
+import { NotificationsService } from 'src/notifications/notifications.service';
+import { NotificationType } from 'src/notifications/entities/notification.entity';
 
 @Injectable()
 export class WalletService {
@@ -21,6 +23,7 @@ export class WalletService {
     private readonly gatewayFactory: PaymentGatewayFactory,
     private readonly sellerService: SellerService,
     private dataSource: DataSource,
+    @Optional() private readonly notificationsService?: NotificationsService,
   ) {}
 
   async getWalletData(userId: string) {
@@ -114,6 +117,14 @@ export class WalletService {
       });
 
       await queryRunner.commitTransaction();
+
+      this.notificationsService?.notifyAdmins(
+        'New Merchant Withdrawal Request',
+        `${wallet.seller.businessName || 'A seller'} requested a withdrawal of ₦${amount.toLocaleString()} via ${requestedMethod.toUpperCase()}.`,
+        NotificationType.PAYOUT,
+        '/dashboard/admin/withdrawals',
+      ).catch(() => {});
+
       return withdrawal;
     } catch (err) {
       await queryRunner.rollbackTransaction();
@@ -152,9 +163,35 @@ export class WalletService {
     await walletRepo.decrement({ id: wallet.id }, 'pendingBalance', amount);
     await walletRepo.increment({ id: wallet.id }, 'availableBalance', amount);
 
-    const transaction = await txRepo.findOneBy({ reference: orderId });
+    const transaction = await txRepo.findOne({
+      where: { reference: orderId, seller: { id: sellerId } },
+    });
     if (transaction) {
       transaction.status = 'completed';
+      await txRepo.save(transaction);
+    }
+  }
+
+  async reversePendingEscrow(
+    sellerId: string,
+    amount: number,
+    orderId: string,
+    manager?: EntityManager,
+  ) {
+    const wallet = await this.getOrCreateWallet(sellerId, manager);
+    const walletRepo = manager ? manager.getRepository(Wallet) : this.walletRepo;
+    const txRepo = manager ? manager.getRepository(Transaction) : this.txRepo;
+
+    const deductible = Math.min(Number(wallet.pendingBalance), Number(amount));
+    if (deductible > 0) {
+      await walletRepo.decrement({ id: wallet.id }, 'pendingBalance', deductible);
+    }
+
+    const transaction = await txRepo.findOne({
+      where: { reference: orderId, seller: { id: sellerId } },
+    });
+    if (transaction) {
+      transaction.status = 'refunded';
       await txRepo.save(transaction);
     }
   }
@@ -162,7 +199,7 @@ export class WalletService {
   async processWithdrawal(withdrawalId: string) {
     const withdrawal = await this.withdrawalRepo.findOne({
       where: { id: withdrawalId },
-      relations: ['seller', 'bankAccount'],
+      relations: ['seller', 'seller.user', 'bankAccount'],
     });
 
     if (!withdrawal) throw new NotFoundException('Request not found');
@@ -204,9 +241,28 @@ export class WalletService {
         { status: 'completed' }
       );
 
+      if (withdrawal.seller?.user?.id) {
+        this.notificationsService?.create(
+          withdrawal.seller.user.id,
+          'Withdrawal Processed',
+          `Your payout of ₦${Number(withdrawal.amount).toLocaleString()} has been sent to ${withdrawal.bankAccount?.bankName}.`,
+          NotificationType.PAYOUT,
+          '/dashboard/seller/settings',
+        ).catch(() => {});
+      }
+
       return { success: true, transferCode: withdrawal.gatewayTransferCode };
     } catch (error) {
       await this.refundFailedWithdrawal(withdrawal);
+      if (withdrawal.seller?.user?.id) {
+        this.notificationsService?.create(
+          withdrawal.seller.user.id,
+          'Withdrawal Failed — Funds Refunded',
+          `Your withdrawal of ₦${Number(withdrawal.amount).toLocaleString()} could not be completed and has been credited back to your wallet.`,
+          NotificationType.PAYOUT,
+          '/dashboard/seller/settings',
+        ).catch(() => {});
+      }
       throw new BadRequestException('Transfer failed: ' + error.message + '. Seller wallet has been refunded.');
     }
   }

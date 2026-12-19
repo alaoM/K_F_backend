@@ -4,6 +4,7 @@ import { IsNumber, IsOptional, IsString } from "class-validator";
 export class ProductFilterDto {
   @IsOptional() @IsString() search?: string;
   @IsOptional() @IsString() category?: string;
+  @IsOptional() @IsString() material?: string;
   @IsOptional() @IsNumber() minPrice?: number;
   
   @IsOptional() @IsNumber() maxPrice?: number;
@@ -20,7 +21,11 @@ export class ProductFilterDto {
   @Type(() => Number)
   offset?: number;
 
-   @IsOptional()
+  @IsOptional()
   @IsString()
-  sellerSlug?: string; // Add this!
+  sellerSlug?: string;
+
+  @IsOptional()
+  @IsString()
+  status?: string;
 }

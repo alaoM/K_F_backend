@@ -35,7 +35,8 @@ export class SellerController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.SELLER)
   async getAnalytics(@Req() req: any) {
-    return this.sellerService.getSellerStats(req.user.sub);
+    const store = await this.sellerService.getMyStore(req.user.sub);
+    return this.sellerService.getSellerStats(store.id);
   }
 
   /* ---------------- UPDATE MY STORE ---------------- */

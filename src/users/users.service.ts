@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
@@ -9,6 +9,8 @@ import { OnboardUserDto } from './dto/onbaord-user.dto';
 import { UserRole } from './user-role.enum';
 import { MailserviceService } from 'src/mailservice/mailservice.service';
 import { ChangePasswordDto } from './dto/change-password.dto';
+import { NotificationsService } from 'src/notifications/notifications.service';
+import { NotificationType } from 'src/notifications/entities/notification.entity';
 
 @Injectable()
 export class UsersService {
@@ -17,6 +19,7 @@ export class UsersService {
     private readonly userRepo: Repository<User>,
 
     private readonly mailService: MailserviceService,
+    @Optional() private readonly notificationsService?: NotificationsService,
   ) { }
 
   async create(dto: CreateUserDto): Promise<User> {
@@ -346,7 +349,15 @@ async verifySeller(id: string, adminId: string) {
     await this.userRepo.save(user);
 
     // Trigger Email Notification
-      await this.mailService.sendSellerApprovalEmail(user.email, user.fullName);  
+    await this.mailService.sendSellerApprovalEmail(user.email, user.fullName);
+
+    this.notificationsService?.create(
+      user.id,
+      'Seller Account Approved',
+      'Congratulations! Your merchant account has been verified and approved. You can now publish products and accept orders.',
+      NotificationType.SYSTEM,
+      '/dashboard/seller',
+    ).catch(() => {});
 
     return { success: true, message: `Seller ${user.fullName} verified.` };
 }
@@ -364,6 +375,14 @@ async rejectVerification(id: string, reason: string) {
 
     // 3. Trigger Rejection Email
     await this.mailService.sendRejectionEmail(user.email, user.fullName, reason);
+
+    this.notificationsService?.create(
+      user.id,
+      'Seller Verification Requires Attention',
+      `Your seller verification was not approved: ${reason}`,
+      NotificationType.SYSTEM,
+      '/onboarding/become-a-seller',
+    ).catch(() => {});
 
     return { success: true, message: 'User verification rejected and notified.' };
 }

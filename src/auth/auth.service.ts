@@ -72,10 +72,8 @@ export class AuthService {
    
 
     // 4. Build verification URL
-    const baseUrl = this.config.get<string>('FRONTEND_URL');
+    const baseUrl = (this.config.get<string>('FRONTEND_URL') || 'https://faanks.com').replace(/\/$/, '');
     const verificationUrl = `${baseUrl}/verify-email?token=${verificationToken}`;
-
-    console.log("Verification URL:", verificationUrl);
 
     // 5. Send welcome email
     try {
@@ -156,7 +154,7 @@ export class AuthService {
   );
 
   // 5️⃣ Build verification URL
-  const baseUrl = this.config.get<string>('FRONTEND_URL');
+  const baseUrl = (this.config.get<string>('FRONTEND_URL') || 'https://faanks.com').replace(/\/$/, '');
   const verificationUrl = `${baseUrl}/verify-email?token=${verificationToken}`;
 
   console.log("Verification URL:", verificationUrl);
@@ -380,7 +378,7 @@ private async findUserByVerificationToken(token: string) {
       new Date(Date.now() + 15 * 60 * 1000),
     );
     try {
-      const baseUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+      const baseUrl = (process.env.FRONTEND_URL || 'https://faanks.com').replace(/\/$/, '');
       const url = `${baseUrl}/reset-password?q=${resetToken}&email=${encodeURIComponent(user.email)}`;
 
       console.log(url);
@@ -427,7 +425,7 @@ private async findUserByVerificationToken(token: string) {
     await this.usersService.update2FASecret(userId, secret, false);
     this.logger.log(`MFA initiation started for user: ${user.email}`);
 
-    const appName = this.config.get('APP_NAME') || 'FKstores';
+    const appName = this.config.get('APP_NAME') || 'FaanKs';
     return {
       otpauthUrl: authenticator.keyuri(user.email, appName, secret),
       secret,

@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Global, Module } from '@nestjs/common';
 import { NotificationsService } from './notifications.service';
 import { NotificationsController } from './notifications.controller';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -8,6 +8,7 @@ import { MailserviceModule } from '../mailservice/mailservice.module';
 import { PushNotificationService } from './push-notification.service';
 import { User } from '../users/entities/user.entity';
 
+@Global()
 @Module({
   imports: [
     TypeOrmModule.forFeature([Notification, User]),

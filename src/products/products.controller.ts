@@ -18,7 +18,7 @@ import { Roles } from 'src/auth/roles.decorator';
 import { UserRole } from 'src/users/user-role.enum';
 import { RolesGuard } from 'src/auth/roles.guard';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
-import { User } from 'src/users/entities/user.entity';
+import { OptionalJwtAuthGuard } from 'src/auth/optional-jwt.guard';
 
 @Controller('products')
 export class ProductController {
@@ -35,6 +35,15 @@ export class ProductController {
 
   
   
+
+  /* ================= ADMIN ================= */
+
+  @Get('admin/all')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  getAllAdminProducts(@Query() filters: ProductFilterDto) {
+    return this.productsService.findAllAdmin(filters);
+  }
 
   /* ================= SELLER ================= */
 
@@ -82,6 +91,7 @@ export class ProductController {
 
 
   @Get(':id')
+  @UseGuards(OptionalJwtAuthGuard)
   getOnePublicProduct(@Req() req: any, @Param('id') id: string) {
     const clientIp =
       req.headers['x-forwarded-for']?.toString().split(',')[0].trim() ||

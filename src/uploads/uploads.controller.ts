@@ -12,7 +12,7 @@ import {
   FilesInterceptor,
 } from '@nestjs/platform-express';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
-import { imageUploadConfig } from './uploads.multer.config';
+import { imageUploadConfig, mediaUploadConfig } from './uploads.multer.config';
 import { Throttle } from '@nestjs/throttler';
 
 @Controller('upload')
@@ -27,7 +27,7 @@ export class UploadsController {
       return `${cleanBase}/${filename}`;
     }
 
-    const appUrl = (process.env.APP_URL || 'http://localhost:4002').replace(/\/$/, '');
+    const appUrl = (process.env.APP_URL || 'https://api.faanks.com').replace(/\/$/, '');
     return `${appUrl}/uploads/${filename}`;
   }
 
@@ -42,6 +42,21 @@ export class UploadsController {
     return {
       url: this.getFileUrl(file.filename),
       size: file.size,
+    };
+  }
+
+  @Post('media')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @UseInterceptors(FileInterceptor('file', mediaUploadConfig))
+  uploadMedia(@UploadedFile() file: Express.Multer.File) {
+    if (!file) {
+      throw new BadRequestException('File upload failed');
+    }
+
+    return {
+      url: this.getFileUrl(file.filename),
+      size: file.size,
+      mimetype: file.mimetype,
     };
   }
 
