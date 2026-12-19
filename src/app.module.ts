@@ -72,12 +72,7 @@ import { CacheModule } from '@nestjs/cache-manager';
           : process.env.MYSQL_DATABASE_LIVE,
       entities: [__dirname + '/**/*.entity{.ts,.js}'],
       migrations: [__dirname + '/database/migrations/*{.ts,.js}'],
-      synchronize:
-        process.env.DB_SYNCHRONIZE === 'true'
-          ? true
-          : process.env.DB_SYNCHRONIZE === 'false'
-            ? false
-            : process.env.APP_ENVIRONMENT === 'dev',
+      synchronize: process.env.DB_SYNCHRONIZE !== 'false',
       logging: ['error', 'warn'],
       autoLoadEntities: true,
     }),
